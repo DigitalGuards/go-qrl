@@ -18,8 +18,7 @@ which can
   - Block context information,
   - Previous blockshashes (*optional)
 2. Apply a set of transactions,
-3. Apply a mining-reward (*optional),
-4. And generate a post-state, including
+3. And generate a post-state, including
   - State root, transaction root, receipt root,
   - Information about rejected transactions,
   - Optionally: a full or partial post-state dump
@@ -44,11 +43,8 @@ Command line params that need to be supported are
     --output.body value           
     --output.result value          (default: "result.json")
     --state.chainid value          (default: 1)
-    --state.reward value           (default: 0)
     --state.fork value             (default: "Zond")
     --trace.memory                 (default: false)
-    --trace.nomemory               (default: true)
-    --trace.noreturndata           (default: true)
     --trace.nostack                (default: false)
     --trace.returndata             (default: false)
 ```
@@ -169,7 +165,7 @@ There are a few (not many) errors that can occur, those are defined below.
 
 ```
 # This should exit with 3
-./qrvm t8n --input.alloc=./testdata/1/alloc.json --input.txs=./testdata/1/txs.json --input.env=./testdata/1/env.json --state.fork=Zond 2>/dev/null
+./qrvm t8n --input.alloc=./testdata/1/alloc.json --input.txs=./testdata/1/txs.json --input.env=./testdata/1/env.json --state.fork=Zond+1346 2>/dev/null
 exitcode:3 OK
 ```
 #### Forks
@@ -219,7 +215,7 @@ Two resulting files:
       "transactionHash": "0x6973b7b3c04e2bd83821853ea3022a57604d903dd644f4a6289555a8c886c21d",
       "contractAddress": "Q00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "gasUsed": "0x5208",
-      "effectiveGasPrice": null,
+      "effectiveGasPrice": "0x1",
       "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
       "transactionIndex": "0x0"
     }
@@ -388,7 +384,6 @@ The transaction tool is used to perform static validity checks on transactions s
 * intrinsic gas calculation
 * max values on integers
 * fee semantics, such as `maxFeePerGas < maxPriorityFeePerGas`
-* newer tx types on old forks
 
 ### Examples
 
@@ -409,7 +404,7 @@ The transaction tool is used to perform static validity checks on transactions s
 ```
 ## Block builder tool (b11r)
 
-The `qrvm b11r` tool is used to assemble and seal full block rlps.
+The `qrvm b11r` tool is used to assemble full block rlps.
 
 ### Specification
 

@@ -18,13 +18,11 @@
 package types
 
 import (
-	"fmt"
 	"io"
 	"math/big"
 	"reflect"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/theQRL/go-qrl/common"
 	"github.com/theQRL/go-qrl/common/hexutil"
@@ -47,9 +45,9 @@ type Header struct {
 	GasUsed          uint64         `json:"gasUsed"          gencodec:"required"`
 	Time             uint64         `json:"timestamp"        gencodec:"required"`
 	Extra            []byte         `json:"extraData"        gencodec:"required"`
-	Random           common.Hash    `json:"prevRandao"`
-	BaseFee          *big.Int       `json:"baseFeePerGas" rlp:"optional"`
-	WithdrawalsHash  *common.Hash   `json:"withdrawalsRoot" rlp:"optional"`
+	Random           common.Hash    `json:"prevRandao"       gencodec:"required"`
+	BaseFee          *big.Int       `json:"baseFeePerGas"    gencodec:"required"`
+	WithdrawalsHash  common.Hash    `json:"withdrawalsRoot"  gencodec:"required"`
 	ParentBeaconRoot *common.Hash   `json:"parentBeaconBlockRoot,omitempty" rlp:"optional"` // EIP-4788, set once the experimental fork is active
 }
 
@@ -82,32 +80,10 @@ func (h *Header) Size() common.StorageSize {
 	return headerSize + common.StorageSize(len(h.Extra)+(h.Number.BitLen()+baseFeeBits)/8)
 }
 
-// SanityCheck checks a few basic things -- these checks are way beyond what
-// any 'sane' production values should hold, and can mainly be used to prevent
-// that the unbounded fields are stuffed with junk data to add processing
-// overhead
-func (h *Header) SanityCheck() error {
-	if h.Number != nil && !h.Number.IsUint64() {
-		return fmt.Errorf("too large block number: bitlen %d", h.Number.BitLen())
-	}
-	if eLen := len(h.Extra); eLen > 100*1024 {
-		return fmt.Errorf("too large block extradata: size %d", eLen)
-	}
-	if h.BaseFee != nil {
-		if bfLen := h.BaseFee.BitLen(); bfLen > 256 {
-			return fmt.Errorf("too large base fee: bitlen %d", bfLen)
-		}
-	}
-	return nil
-}
-
 // EmptyBody returns true if there is no additional 'body' to complete the header
 // that is: no transactions and no withdrawals.
 func (h *Header) EmptyBody() bool {
-	var (
-		emptyWithdrawals = h.WithdrawalsHash == nil || *h.WithdrawalsHash == EmptyWithdrawalsHash
-	)
-	return h.TxHash == EmptyTxsHash && emptyWithdrawals
+	return h.TxHash == EmptyTxsHash && h.WithdrawalsHash == EmptyWithdrawalsHash
 }
 
 // EmptyReceipts returns true if there are no receipts for this header/block.
@@ -119,7 +95,7 @@ func (h *Header) EmptyReceipts() bool {
 // a block's data contents (transactions) together.
 type Body struct {
 	Transactions []*Transaction
-	Withdrawals  []*Withdrawal `rlp:"optional"`
+	Withdrawals  []*Withdrawal
 }
 
 // Block represents a QRL block.
@@ -147,18 +123,13 @@ type Block struct {
 	// caches
 	hash atomic.Pointer[common.Hash]
 	size atomic.Uint64
-
-	// These fields are used by package qrl to track
-	// inter-peer block relay.
-	ReceivedAt   time.Time
-	ReceivedFrom any
 }
 
 // "external" block encoding. used for qrl protocol, etc.
 type extblock struct {
 	Header      *Header
 	Txs         []*Transaction
-	Withdrawals []*Withdrawal `rlp:"optional"`
+	Withdrawals []*Withdrawal
 }
 
 // NewBlock creates a new block. The input data is copied, changes to header and to the
@@ -192,14 +163,11 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 		b.header.Bloom = CreateBloom(receipts)
 	}
 
-	if withdrawals == nil {
-		b.header.WithdrawalsHash = nil
-	} else if len(withdrawals) == 0 {
-		b.header.WithdrawalsHash = &EmptyWithdrawalsHash
+	if len(withdrawals) == 0 {
+		b.header.WithdrawalsHash = EmptyWithdrawalsHash
 		b.withdrawals = Withdrawals{}
 	} else {
-		hash := DeriveSha(Withdrawals(withdrawals), hasher)
-		b.header.WithdrawalsHash = &hash
+		b.header.WithdrawalsHash = DeriveSha(Withdrawals(withdrawals), hasher)
 		b.withdrawals = slices.Clone(withdrawals)
 	}
 
@@ -218,10 +186,6 @@ func CopyHeader(h *Header) *Header {
 	if len(h.Extra) > 0 {
 		cpy.Extra = make([]byte, len(h.Extra))
 		copy(cpy.Extra, h.Extra)
-	}
-	if h.WithdrawalsHash != nil {
-		cpy.WithdrawalsHash = new(common.Hash)
-		*cpy.WithdrawalsHash = *h.WithdrawalsHash
 	}
 	if h.ParentBeaconRoot != nil {
 		cpy.ParentBeaconRoot = new(common.Hash)
@@ -322,12 +286,6 @@ func (b *Block) Size() uint64 {
 	return uint64(c)
 }
 
-// SanityCheck can be used to prevent that unbounded fields are
-// stuffed with junk data to add processing overhead
-func (b *Block) SanityCheck() error {
-	return b.header.SanityCheck()
-}
-
 type writeCounter uint64
 
 func (c *writeCounter) Write(b []byte) (int, error) {
@@ -340,16 +298,6 @@ func (c *writeCounter) Write(b []byte) (int, error) {
 // will not affect the block.
 func NewBlockWithHeader(header *Header) *Block {
 	return &Block{header: CopyHeader(header)}
-}
-
-// WithSeal returns a new block with the data from b but the header replaced with
-// the sealed one.
-func (b *Block) WithSeal(header *Header) *Block {
-	return &Block{
-		header:       CopyHeader(header),
-		transactions: b.transactions,
-		withdrawals:  b.withdrawals,
-	}
 }
 
 // WithBody returns a new block with the original header and a deep copy of the

@@ -11,7 +11,7 @@ import (
 )
 
 func TestBeaconRootHeaderEncoding(t *testing.T) {
-	header := &Header{Number: big.NewInt(1), GasLimit: 123, Time: 456, BaseFee: big.NewInt(7), WithdrawalsHash: &EmptyWithdrawalsHash}
+	header := &Header{Number: big.NewInt(1), GasLimit: 123, Time: 456, BaseFee: big.NewInt(7), WithdrawalsHash: EmptyWithdrawalsHash}
 	legacy, err := rlp.EncodeToBytes([]any{header.ParentHash, header.Coinbase, header.Root, header.TxHash, header.ReceiptHash, header.Bloom, header.Number, header.GasLimit, header.GasUsed, header.Time, header.Extra, header.Random, header.BaseFee, header.WithdrawalsHash})
 	if err != nil {
 		t.Fatal(err)

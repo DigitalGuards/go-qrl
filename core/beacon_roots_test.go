@@ -2,6 +2,8 @@ package core
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"math/big"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/theQRL/go-qrl/core/types"
 	"github.com/theQRL/go-qrl/core/vm"
 	"github.com/theQRL/go-qrl/params"
+	"github.com/theQRL/go-qrl/qrldb"
 	"github.com/theQRL/go-qrl/trie"
 )
 
@@ -194,5 +197,127 @@ func TestBeaconRootGenesisCollisionReturnsError(t *testing.T) {
 	rawdb.WriteCanonicalHash(headerOnly, common.Hash{1}, 0)
 	if _, err := LoadChainConfig(headerOnly, collision); err == nil {
 		t.Fatal("config load accepted reserved genesis allocation collision")
+	}
+}
+
+// The init command imports genesis through the streamed path, which must
+// install the history contract exactly as the in-memory path does.
+func TestBeaconRootStreamedGenesis(t *testing.T) {
+	zero := uint64(0)
+	config := *params.TestChainConfig
+	config.QRLBeaconRootsTime = &zero
+	address := stakingroots.ExperimentalAddress()
+	code, err := stakingroots.Runtime(stakingroots.ExperimentalSystemCaller(), stakingroots.ExperimentalHistoryLength)
+	if err != nil {
+		t.Fatal(err)
+	}
+	funded := common.Address{9}
+	accepted := map[string]GenesisAlloc{
+		"absent":    {funded: {Balance: big.NewInt(5)}},
+		"prefunded": {funded: {Balance: big.NewInt(5)}, address: {Balance: big.NewInt(3)}},
+		"installed": {funded: {Balance: big.NewInt(5)}, address: {Balance: big.NewInt(3), Nonce: 1, Code: code}},
+	}
+	for name, alloc := range accepted {
+		for _, scheme := range []string{rawdb.HashScheme, rawdb.PathScheme} {
+			t.Run(name+"/"+scheme, func(t *testing.T) {
+				genesis := &Genesis{Config: &config, Timestamp: 7, GasLimit: 30_000_000, Alloc: alloc}
+				data, err := json.Marshal(genesis)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := genesis.ToBlock()
+				db := rawdb.NewMemoryDatabase()
+				defer db.Close()
+				tdb := trie.NewDatabase(db, newDbConfig(scheme))
+				defer tdb.Close()
+				_, hash, err := SetupGenesisBlockFromJSON(db, tdb, bytes.NewReader(data), t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if hash != want.Hash() {
+					t.Fatalf("streamed genesis differs: have %s want %s", hash, want.Hash())
+				}
+				check := func(db qrldb.Database, tdb *trie.Database) {
+					t.Helper()
+					s, err := state.New(want.Root(), state.NewDatabaseWithNodeDB(db, tdb), nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					balance := new(big.Int)
+					if account, exists := alloc[address]; exists {
+						balance = account.Balance
+					}
+					if !bytes.Equal(s.GetCode(address), code) || s.GetNonce(address) != 1 || s.GetBalance(address).Cmp(balance) != 0 {
+						t.Fatal("history contract not installed as specified")
+					}
+					if s.GetBalance(funded).Cmp(big.NewInt(5)) != 0 {
+						t.Fatal("ordinary allocation changed")
+					}
+				}
+				check(db, tdb)
+				if read, err := ReadGenesis(db); err != nil || read.ToBlock().Hash() != hash {
+					t.Fatalf("ReadGenesis disagrees: %v", err)
+				}
+				// A second init of the same document is accepted unchanged.
+				if _, again, err := SetupGenesisBlockFromJSON(db, tdb, bytes.NewReader(data), t.TempDir()); err != nil || again != hash {
+					t.Fatalf("reinitialization failed: %v", err)
+				}
+				// State recovery has only the archived input and derives the allocation again.
+				recovery := rawdb.NewMemoryDatabase()
+				defer recovery.Close()
+				if err := rawdb.WriteGenesisJSON(recovery, hash, bytes.NewReader(data)); err != nil {
+					t.Fatal(err)
+				}
+				recoveryTrie := trie.NewDatabase(recovery, newDbConfig(scheme))
+				defer recoveryTrie.Close()
+				if err := CommitGenesisState(recovery, recoveryTrie, hash); err != nil {
+					t.Fatal(err)
+				}
+				check(recovery, recoveryTrie)
+			})
+		}
+	}
+	refused := map[string]GenesisAccount{
+		"other code":   {Balance: new(big.Int), Code: []byte{0}},
+		"used nonce":   {Balance: new(big.Int), Nonce: 2},
+		"storage":      {Balance: new(big.Int), Storage: map[common.Hash]common.StorageValue64{{1}: {1}}},
+		"zero storage": {Balance: new(big.Int), Storage: map[common.Hash]common.StorageValue64{{1}: {}}},
+		"installed with storage": {Balance: new(big.Int), Nonce: 1, Code: code,
+			Storage: map[common.Hash]common.StorageValue64{{1}: {1}}},
+	}
+	for name, account := range refused {
+		t.Run("refused/"+name, func(t *testing.T) {
+			genesis := &Genesis{Config: &config, Timestamp: 7, Alloc: GenesisAlloc{address: account}}
+			if _, err := genesis.beaconRootAlloc(); !errors.Is(err, errBeaconRootAllocCollision) {
+				t.Fatalf("in-memory path accepted the collision: %v", err)
+			}
+			data, err := json.Marshal(genesis)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db := rawdb.NewMemoryDatabase()
+			defer db.Close()
+			tdb := trie.NewDatabase(db, nil)
+			defer tdb.Close()
+			if _, _, err := SetupGenesisBlockFromJSON(db, tdb, bytes.NewReader(data), t.TempDir()); !errors.Is(err, errBeaconRootAllocCollision) {
+				t.Fatalf("streamed path accepted the collision: %v", err)
+			}
+			if rawdb.ReadCanonicalHash(db, 0) != (common.Hash{}) {
+				t.Fatal("refused genesis was written")
+			}
+		})
+	}
+	// Without the fork the reserved address is an ordinary account.
+	plain := &Genesis{Config: params.TestChainConfig, Timestamp: 7, Alloc: GenesisAlloc{address: {Balance: big.NewInt(1), Nonce: 2}}}
+	data, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := rawdb.NewMemoryDatabase()
+	defer db.Close()
+	tdb := trie.NewDatabase(db, nil)
+	defer tdb.Close()
+	if _, hash, err := SetupGenesisBlockFromJSON(db, tdb, bytes.NewReader(data), t.TempDir()); err != nil || hash != plain.ToBlock().Hash() {
+		t.Fatalf("inactive fork changed a streamed genesis: %v", err)
 	}
 }

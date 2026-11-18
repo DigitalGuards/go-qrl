@@ -128,7 +128,7 @@ func TestBeaconRootEngineBuildImportAndReplay(t *testing.T) {
 	input := make([]byte, 64)
 	binary.BigEndian.PutUint64(input[56:], attrs.Timestamp)
 	address := stakingroots.ExperimentalAddress()
-	tx := types.MustSignNewTx(testWallet, types.LatestSigner(api.qrl.BlockChain().Config()), &types.DynamicFeeTx{Nonce: 0, To: &address, Value: new(big.Int), Gas: 1_000_000, GasFeeCap: big.NewInt(2 * params.InitialBaseFee), GasTipCap: big.NewInt(1), Data: input})
+	tx := types.MustSignNewTx(testWallet, types.NewZondSigner(api.qrl.BlockChain().Config().ChainID), &types.DynamicFeeTx{Nonce: 0, To: &address, Value: new(big.Int), Gas: 1_000_000, GasFeeCap: big.NewInt(2 * params.InitialBaseFee), GasTipCap: big.NewInt(1), Data: input})
 	if errs := api.qrl.TxPool().Add([]*types.Transaction{tx}, true, true); len(errs) != 1 || errs[0] != nil {
 		t.Fatalf("reader tx admission: %v", errs)
 	}

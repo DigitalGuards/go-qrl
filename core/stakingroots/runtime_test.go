@@ -56,8 +56,7 @@ func testBlock(timestamp uint64) vm.BlockContext {
 
 func rawCall(db *state.StateDB, caller common.Address, input []byte, timestamp uint64, static bool) ([]byte, error) {
 	block := testBlock(timestamp)
-	rules := params.TestChainConfig.Rules(block.BlockNumber, block.Time)
-	db.Prepare(rules, caller, block.Coinbase, &testAddress, vm.ActivePrecompiles(rules), nil)
+	db.Prepare(caller, block.Coinbase, &testAddress, vm.ActivePrecompiles(), nil)
 	engine := vm.NewQRVM(block, vm.TxContext{Origin: caller, GasPrice: new(big.Int)}, db, params.TestChainConfig, vm.Config{})
 	if static {
 		output, _, err := engine.StaticCall(vm.AccountRef(caller), testAddress, input, ExperimentalWriteGas)
@@ -164,8 +163,7 @@ func TestNativeWriteBoundsAndFullWidthCaller(t *testing.T) {
 func TestNativeAuthorizationUsesCallerAndRejectsValue(t *testing.T) {
 	db, _ := testState(t, 3)
 	block := testBlock(1)
-	rules := params.TestChainConfig.Rules(block.BlockNumber, block.Time)
-	db.Prepare(rules, testSystem, block.Coinbase, &testAddress, vm.ActivePrecompiles(rules), nil)
+	db.Prepare(testSystem, block.Coinbase, &testAddress, vm.ActivePrecompiles(), nil)
 	// A privileged ORIGIN does not grant the same authority to its callee.
 	engine := vm.NewQRVM(block, vm.TxContext{Origin: testSystem, GasPrice: new(big.Int)}, db, params.TestChainConfig, vm.Config{})
 	_, _, err := engine.Call(vm.AccountRef(testReader), testAddress, make([]byte, 32), ExperimentalWriteGas, new(big.Int))
@@ -329,7 +327,7 @@ func TestSystemCallStartsFreshStorageAccounting(t *testing.T) {
 
 func TestSystemCallRejectsPrecompileTarget(t *testing.T) {
 	db, code := testState(t, 3)
-	target := vm.ActivePrecompiles(params.TestRules)[0]
+	target := vm.ActivePrecompiles()[0]
 	db.SetCode(target, code)
 	_, err := ExecuteSystemCall(db, testBlock(1), params.TestChainConfig, SystemCall{
 		Caller: testSystem, Target: target, Runtime: code, Input: make([]byte, 32), GasLimit: ExperimentalWriteGas,

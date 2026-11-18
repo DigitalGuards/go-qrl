@@ -52,8 +52,7 @@ func ExecuteSystemCall(db vm.StateDB, block vm.BlockContext, chain *params.Chain
 	if len(call.Runtime) == 0 || !bytes.Equal(db.GetCode(call.Target), call.Runtime) {
 		return nil, ErrRuntimeIdentity
 	}
-	rules := chain.Rules(block.BlockNumber, block.Time)
-	precompiles := vm.ActivePrecompiles(rules)
+	precompiles := vm.ActivePrecompiles()
 	for _, address := range precompiles {
 		if address == call.Target {
 			return nil, fmt.Errorf("%w: precompile target", ErrSystemCall)
@@ -63,7 +62,7 @@ func ExecuteSystemCall(db vm.StateDB, block vm.BlockContext, chain *params.Chain
 	// call snapshot. The isolated wrapper keeps warmth and refunds out of db.
 	snapshot := db.Snapshot()
 	isolated := &systemState{StateDB: db}
-	isolated.Prepare(rules, call.Caller, block.Coinbase, &call.Target, precompiles, nil)
+	isolated.Prepare(call.Caller, block.Coinbase, &call.Target, precompiles, nil)
 	// All calls have zero value. Supply the ordinary transfer behavior locally
 	// so this helper needs no import from core and cannot form an import cycle.
 	block.CanTransfer = func(db vm.StateDB, addr common.Address, value *big.Int) bool {
@@ -137,7 +136,7 @@ type systemState struct {
 	snapshots []localSnapshot
 }
 
-func (s *systemState) Prepare(_ params.Rules, sender, coinbase common.Address, dest *common.Address, precompiles []common.Address, accesses types.AccessList) {
+func (s *systemState) Prepare(sender, coinbase common.Address, dest *common.Address, precompiles []common.Address, accesses types.AccessList) {
 	s.access = make(accessSet)
 	s.originals = make(map[common.Address]map[common.Hash]common.StorageValue64)
 	s.refund = 0

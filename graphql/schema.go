@@ -108,9 +108,9 @@ const schema string = `
         # Value is the value, in planck, sent along with this transaction.
         value: BigInt!
         # MaxFeePerGas is the maximum fee per gas offered to include a transaction, in planck.
-        maxFeePerGas: BigInt
+        maxFeePerGas: BigInt!
         # MaxPriorityFeePerGas is the maximum miner tip per gas offered to include a transaction, in planck.
-        maxPriorityFeePerGas: BigInt
+        maxPriorityFeePerGas: BigInt!
         # EffectiveTip is the actual amount of reward going to miner after considering the max fee cap.
         effectiveTip: BigInt
         # Gas is the maximum amount of gas this transaction can consume.
@@ -149,8 +149,8 @@ const schema string = `
         signature: Bytes!
         publicKey: Bytes!
         # Envelope transaction support
-        type: Long
-        accessList: [AccessTuple!]
+        type: Long!
+        accessList: [AccessTuple!]!
         # Raw is the canonical encoding of the transaction: it returns the type and payload.
         raw: Bytes!
         # RawReceipt is the canonical encoding of the receipt: this is equivalent to 
@@ -204,15 +204,15 @@ const schema string = `
         # GasUsed is the amount of gas that was used executing transactions in this block.
         gasUsed: Long!
         # BaseFeePerGas is the fee per unit of gas burned by the protocol in this block.
-        baseFeePerGas: BigInt
+        baseFeePerGas: BigInt!
         # NextBaseFeePerGas is the fee per unit of gas which needs to be burned in the next block.
-        nextBaseFeePerGas: BigInt
+        nextBaseFeePerGas: BigInt!
         # Timestamp is the unix timestamp at which this block was mined.
         timestamp: Long!
         # LogsBloom is a bloom filter that can be used to check if a block may
         # contain log entries matching a filter.
         logsBloom: Bytes!
-        # Random is the hash that was used as an input to the PoW process.
+        # Random is the randomness value provided by the consensus layer (prevRandao).
         random: Bytes32!
         # Transactions is a list of transactions associated with this block. If
         # transactions are unavailable for this block, this field will be null.
@@ -235,8 +235,7 @@ const schema string = `
         # Raw is the RLP encoding of the block.
         raw: Bytes!
         # WithdrawalsRoot is the withdrawals trie root in this block.
-        # If withdrawals are unavailable for this block, this field will be null.
-        withdrawalsRoot: Bytes32
+        withdrawalsRoot: Bytes32!
         # Withdrawals is a list of withdrawals associated with this block. If
         # withdrawals are unavailable for this block, this field will be null.
         withdrawals: [Withdrawal!]
