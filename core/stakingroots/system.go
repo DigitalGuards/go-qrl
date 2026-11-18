@@ -85,8 +85,8 @@ func ExecuteSystemCall(db vm.StateDB, block vm.BlockContext, chain *params.Chain
 
 // WriteParentRoot performs one pre-block history write, including for a block
 // with zero transactions. The caller must supply the authenticated beacon parent
-// and install the exact Runtime beforehand. Genesis handling and all block-path
-// wiring remain responsibilities of the eventual fork integration.
+// and install the exact Runtime beforehand. Genesis handling and block-path
+// wiring belong to the fork integration in core.ProcessBeaconRoot.
 func WriteParentRoot(db vm.StateDB, block vm.BlockContext, chain *params.ChainConfig, address, systemCaller common.Address, capacity uint64, root common.Hash) error {
 	if db == nil {
 		return ErrSystemCall

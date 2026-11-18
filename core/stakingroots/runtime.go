@@ -1,8 +1,8 @@
 // Package stakingroots implements an experimental native beacon-root history.
 // It ports the EIP-4788 beacon roots contract
 // (https://eips.ethereum.org/EIPS/eip-4788) to native QRVM code with 64-byte
-// words and addresses. It has no chain registration, activation rule, or
-// assigned protocol addresses.
+// words and addresses. The fork that uses it is experimental and off by
+// default, and its addresses have no public-network allocation.
 package stakingroots
 
 import (
