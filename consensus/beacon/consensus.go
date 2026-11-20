@@ -129,6 +129,10 @@ func (beacon *Beacon) verifyHeader(chain consensus.ChainHeaderReader, header, pa
 	if err := eip1559.VerifyEIP1559Header(chain.Config(), parent, header); err != nil {
 		return err
 	}
+	if chain.Config().IsQRLBeaconRoots(header.Time) != (header.ParentBeaconRoot != nil) {
+		return errors.New("parent beacon root presence disagrees with experimental fork")
+	}
+
 	if beacon.fakeDelay != nil {
 		time.Sleep(*beacon.fakeDelay)
 	}

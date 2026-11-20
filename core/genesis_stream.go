@@ -18,15 +18,18 @@ package core
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"path/filepath"
 
 	"github.com/theQRL/go-qrl/common"
 	"github.com/theQRL/go-qrl/core/rawdb"
+	"github.com/theQRL/go-qrl/core/stakingroots"
 	"github.com/theQRL/go-qrl/core/types"
 	"github.com/theQRL/go-qrl/crypto"
 	"github.com/theQRL/go-qrl/log"
@@ -99,6 +102,9 @@ func prepareGenesisJSON(input io.Reader, workDir, scheme string, preimages bool)
 	if err := copyWriter.Flush(); err != nil {
 		return nil, err
 	}
+	if err := s.installBeaconRoots(g); err != nil {
+		return nil, err
+	}
 	log.Info("Building genesis state from disk index")
 	s.root, err = s.buildState(preimages)
 	if err != nil {
@@ -106,6 +112,58 @@ func prepareGenesisJSON(input io.Reader, workDir, scheme string, preimages bool)
 	}
 	g.stream = s
 	return g, nil
+}
+
+// installBeaconRoots adds the experimental fork allocation to the disk index,
+// under the rule beaconRootAlloc applies to an in-memory genesis. The archived
+// input stays as supplied; state recovery derives the allocation again.
+func (s *streamedGenesis) installBeaconRoots(g *Genesis) error {
+	if !g.Config.IsQRLBeaconRoots(g.Timestamp) {
+		return nil
+	}
+	address := stakingroots.ExperimentalAddress()
+	code, err := stakingroots.Runtime(stakingroots.ExperimentalSystemCaller(), stakingroots.ExperimentalHistoryLength)
+	if err != nil {
+		return err
+	}
+	owner := crypto.Keccak256Hash(address[:])
+	key := append([]byte{'a'}, owner[:]...)
+	balance := new(big.Int)
+	exists, err := s.index.Has(key)
+	if err != nil {
+		return err
+	}
+	if exists {
+		stored, err := s.index.Get(key)
+		if err != nil {
+			return err
+		}
+		var account GenesisAccount
+		if err := json.Unmarshal(stored[common.AddressLength:], &account); err != nil {
+			return err
+		}
+		// Any listed slot counts, as it does for an in-memory allocation.
+		slots := s.index.NewIterator(append([]byte{'s'}, owner[:]...), nil)
+		hasStorage := slots.Next()
+		err = slots.Error()
+		slots.Release()
+		if err != nil {
+			return err
+		}
+		empty := len(account.Code) == 0 && account.Nonce == 0
+		installed := bytes.Equal(account.Code, code) && account.Nonce == 1
+		if (!empty && !installed) || hasStorage {
+			return errBeaconRootAllocCollision
+		}
+		if account.Balance != nil {
+			balance.Set(account.Balance)
+		}
+	}
+	data, err := json.Marshal(GenesisAccount{Code: code, Nonce: 1, Balance: balance})
+	if err != nil {
+		return err
+	}
+	return s.index.Put(key, append(address[:], data...))
 }
 
 func (s *streamedGenesis) close() error {

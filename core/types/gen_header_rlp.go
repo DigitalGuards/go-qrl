@@ -36,6 +36,14 @@ func (obj *Header) EncodeRLP(_w io.Writer) error {
 		w.WriteBigInt(obj.BaseFee)
 	}
 	w.WriteBytes(obj.WithdrawalsHash[:])
+	_tmp1 := obj.ParentBeaconRoot != nil
+	if _tmp1 {
+		if obj.ParentBeaconRoot == nil {
+			w.Write([]byte{0x80})
+		} else {
+			w.WriteBytes(obj.ParentBeaconRoot[:])
+		}
+	}
 	w.ListEnd(_tmp0)
 	return w.Flush()
 }
