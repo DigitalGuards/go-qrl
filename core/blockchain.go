@@ -364,11 +364,11 @@ func NewBlockChain(db qrldb.Database, cacheConfig *CacheConfig, genesis *Genesis
 			needRewind bool
 			low        uint64
 		)
-		// The head full block may be rolled back to a very low height due to
-		// blockchain repair. If the head full block is even lower than the ancient
-		// chain, truncate the ancient store.
+		// If the head header and the head full block are both lower than the
+		// ancient chain, truncate the ancient store. A chain repair only rolls
+		// back the head full block, the ancient chain stays valid then.
 		fullBlock := bc.CurrentBlock()
-		if fullBlock != nil && fullBlock.Hash() != bc.genesisBlock.Hash() && fullBlock.Number.Uint64() < frozen-1 {
+		if fullBlock != nil && fullBlock.Hash() != bc.genesisBlock.Hash() && fullBlock.Number.Uint64() < frozen-1 && bc.CurrentHeader().Number.Uint64() < frozen-1 {
 			needRewind = true
 			low = fullBlock.Number.Uint64()
 		}
@@ -850,12 +850,12 @@ func (bc *BlockChain) setHeadBeyondRoot(head uint64, time uint64, root common.Ha
 		}
 		// Todo(rjl493456442) txlookup, bloombits, etc
 	}
-	// If SetHead was only called as a chain reparation method, try to skip
-	// touching the header chain altogether, unless the freezer is broken
+	// If SetHead was only called as a chain reparation method, only the state is
+	// missing. Keep the blocks above the new head, frozen or not: they are valid
+	// and the next forkchoice update executes them again. After an outage of the
+	// whole network, no peer can serve them.
 	if repair {
-		if target, force := updateFn(bc.db, bc.CurrentBlock()); force {
-			bc.hc.SetHead(target.Number.Uint64(), nil, delFn)
-		}
+		updateFn(bc.db, bc.CurrentBlock())
 	} else {
 		// Rewind the chain to the requested head and keep going backwards until a
 		// block with a state is found or snap sync pivot is passed
