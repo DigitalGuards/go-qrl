@@ -54,6 +54,10 @@ func TestRestartWithoutRecentState(t *testing.T) {
 		_, err := chain.InsertChain(blocks)
 		return err
 	}
+	// The peer only sends the blocks which the node doesn't have.
+	nothing := func(chain *BlockChain, blocks types.Blocks) error {
+		return nil
+	}
 	for _, tt := range []struct {
 		name    string
 		final   int // number of the finalized block, frozen before the restart
@@ -63,6 +67,8 @@ func TestRestartWithoutRecentState(t *testing.T) {
 		{"crash, nothing frozen", 0, crash, setCanonical},
 		{"crash", 136, crash, setCanonical},
 		{"crash, blocks from a peer", 136, crash, insert},
+		{"crash, new blocks from a peer", 136, crash, nothing},
+		{"crash, nothing frozen, new blocks from a peer", 0, crash, nothing},
 		{"crash, all blocks frozen", length, crash, setCanonical},
 		{"journal lost", 136, loseJournal, setCanonical},
 	} {

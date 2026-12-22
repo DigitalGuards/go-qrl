@@ -1659,6 +1659,17 @@ func (bc *BlockChain) insertChain(chain types.Blocks, setHead bool) (int, error)
 			_, err := bc.recoverAncestors(block)
 			return it.index, err
 		}
+		// The blocks link to a stored parent without state, as after a chain
+		// repair. Execute the stored ancestors again and import the blocks on top.
+		log.Debug("Pruned ancestor, recovering its state", "number", block.Number(), "hash", block.Hash())
+		parent := bc.GetBlock(block.ParentHash(), block.NumberU64()-1)
+		if parent == nil {
+			return it.index, consensus.ErrUnknownAncestor
+		}
+		if _, err := bc.recoverAncestors(parent); err != nil {
+			return it.index, err
+		}
+		err = nil
 
 	// Some other error(except ErrKnownBlock) occurred, abort.
 	// ErrKnownBlock is allowed here since some known blocks
