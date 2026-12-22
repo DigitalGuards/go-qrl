@@ -2145,8 +2145,15 @@ func (bc *BlockChain) InsertBlockWithoutSetHead(block *types.Block) error {
 	}
 	defer bc.chainmu.Unlock()
 
-	_, err := bc.insertChain(types.Blocks{block}, false)
-	return err
+	if _, err := bc.insertChain(types.Blocks{block}, false); err != nil {
+		return err
+	}
+	// The consensus client takes the block as valid from here on and doesn't send
+	// it again. Flush it to disk first, a crash would lose it otherwise.
+	if err := bc.db.SyncKeyValue(); err != nil {
+		log.Crit("Failed to sync the inserted block to disk", "err", err)
+	}
+	return nil
 }
 
 // SetCanonical rewinds the chain to set the new head block as the specified

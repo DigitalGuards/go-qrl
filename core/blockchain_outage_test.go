@@ -18,6 +18,7 @@ package core
 
 import (
 	"math/big"
+	"os"
 	"path"
 	"testing"
 
@@ -198,6 +199,54 @@ func TestInterruptedSetHead(t *testing.T) {
 	}
 	if frozen, _ := db.Ancients(); frozen != 51 {
 		t.Fatalf("Frozen block count mismatch: have %d, want 51", frozen)
+	}
+}
+
+// TestInsertedBlockOnDisk copies the database files of a running node, as a
+// crash leaves them. A block has to be in there once its insertion returned: the
+// consensus client takes it as valid then, and doesn't send it again.
+func TestInsertedBlockOnDisk(t *testing.T) {
+	var (
+		datadir = t.TempDir()
+		engine  = beacon.NewFullFaker()
+		config  = DefaultCacheConfigWithScheme(rawdb.PathScheme)
+		gspec   = &Genesis{Config: params.TestChainConfig, BaseFee: big.NewInt(params.InitialBaseFee)}
+	)
+	_, blocks, _ := GenerateChainWithGenesis(gspec, engine, 5, nil)
+
+	pdb, err := pebble.New(datadir, 0, 0, "", false)
+	if err != nil {
+		t.Fatalf("Failed to open the database: %v", err)
+	}
+	db := rawdb.NewDatabase(pdb)
+	defer db.Close()
+
+	chain, err := NewBlockChain(db, config, gspec, engine, vm.Config{}, nil)
+	if err != nil {
+		t.Fatalf("Failed to create the chain: %v", err)
+	}
+	defer chain.Stop()
+
+	for _, block := range blocks {
+		if err := chain.InsertBlockWithoutSetHead(block); err != nil {
+			t.Fatalf("Failed to insert block %d: %v", block.NumberU64(), err)
+		}
+		crashed := t.TempDir()
+		if err := os.CopyFS(crashed, os.DirFS(datadir)); err != nil {
+			t.Fatalf("Failed to copy the database: %v", err)
+		}
+		copied, err := pebble.New(crashed, 0, 0, "", false)
+		if err != nil {
+			t.Fatalf("Failed to open the copy: %v", err)
+		}
+		if rawdb.ReadBlock(rawdb.NewDatabase(copied), block.Hash(), block.NumberU64()) == nil {
+			t.Errorf("Block %d is not on disk", block.NumberU64())
+		}
+		copied.Close()
+
+		if _, err := chain.SetCanonical(block); err != nil {
+			t.Fatalf("Failed to set the head to block %d: %v", block.NumberU64(), err)
+		}
 	}
 }
 
