@@ -665,6 +665,41 @@ func TestForkchoiceUpdatedCanonicalAboveHeadUnsynced(t *testing.T) {
 	}
 }
 
+// TestForkchoiceUpdatedCanonicalAboveHeadSnapSync tests that an unsynced node
+// only moves its head forward if it isn't in the middle of a snap sync: the
+// blocks up to the pivot have no state then, and can't be executed.
+func TestForkchoiceUpdatedCanonicalAboveHeadSnapSync(t *testing.T) {
+	for _, tt := range []struct {
+		pivot, want uint64
+	}{
+		{pivot: 8, want: 7},  // the head is below the pivot, the sync is not done
+		{pivot: 3, want: 10}, // the head is above the pivot of an earlier sync
+	} {
+		genesis, blocks := generateChain(10)
+		n, qrlservice := startUnsyncedQRLService(t, genesis, blocks)
+		defer n.Close()
+
+		api := newConsensusAPIWithoutHeartbeat(qrlservice)
+
+		// Rewind the head, then restore the canonical index above it.
+		if _, err := qrlservice.BlockChain().SetCanonical(blocks[6]); err != nil {
+			t.Fatalf("rewind failed: %v", err)
+		}
+		for _, block := range blocks[7:] {
+			rawdb.WriteCanonicalHash(qrlservice.ChainDb(), block.Hash(), block.NumberU64())
+		}
+		rawdb.WriteLastPivotNumber(qrlservice.ChainDb(), tt.pivot)
+
+		update := engine.ForkchoiceStateV1{HeadBlockHash: blocks[9].Hash()}
+		if _, err := api.ForkchoiceUpdatedV2(update, nil); err != nil {
+			t.Fatalf("pivot %d: forkchoice update failed: %v", tt.pivot, err)
+		}
+		if head := qrlservice.BlockChain().CurrentBlock().Number.Uint64(); head != tt.want {
+			t.Fatalf("pivot %d: head mismatch: have %d, want %d", tt.pivot, head, tt.want)
+		}
+	}
+}
+
 // TestForkchoiceUpdatedCanonicalBelowHeadUnsynced tests that a node that is not
 // synced still ignores an update to a canonical ancestor of its head.
 func TestForkchoiceUpdatedCanonicalBelowHeadUnsynced(t *testing.T) {
