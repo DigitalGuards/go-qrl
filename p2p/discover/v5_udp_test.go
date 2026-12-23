@@ -1791,6 +1791,33 @@ func TestUDPv5_lookupIterator(t *testing.T) {
 	}
 }
 
+// This test checks that the iterator finds nodes again after the table has dropped all of
+// them, which happens when the local node is offline for a while.
+func TestUDPv5_lookupIteratorEmptyTable(t *testing.T) {
+	t.Parallel()
+
+	bootnode := startLocalhostV5(t, Config{})
+	defer bootnode.Close()
+	node := startLocalhostV5(t, Config{Bootnodes: []*qnode.Node{bootnode.Self()}})
+	defer node.Close()
+	<-node.tab.initDone
+
+	iter := node.RandomNodes()
+	timeout := time.AfterFunc(30*time.Second, iter.Close)
+	defer timeout.Stop()
+	for range 3 {
+		if !iter.Next() {
+			t.Fatal("iterator found no node")
+		}
+		if id := iter.Node().ID(); id != bootnode.Self().ID() {
+			t.Fatalf("iterator returned node %v, want the bootstrap node", id)
+		}
+		for _, n := range node.tab.Nodes() {
+			node.tab.delete(wrapNode(n))
+		}
+	}
+}
+
 // This test checks the local node can be utilised to set key-values.
 func TestUDPv5_LocalNode(t *testing.T) {
 	t.Parallel()

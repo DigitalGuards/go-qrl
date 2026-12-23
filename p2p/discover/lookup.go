@@ -173,6 +173,7 @@ func (it *lookup) query(n *node, reply chan<- []*node) {
 
 // lookupIterator performs lookup operations and iterates over all seen nodes.
 // When a lookup finishes, a new one is created through nextLookup.
+// The iterator triggers a table refresh when the table has no nodes.
 type lookupIterator struct {
 	buffer     []*node
 	nextLookup lookupFunc
@@ -219,6 +220,11 @@ func (it *lookupIterator) Next() bool {
 			continue
 		}
 		if !it.lookup.advance() {
+			if len(it.lookup.result.entries) == 0 {
+				// The table was empty. All nodes were dropped, for example because
+				// the local node was offline.
+				it.refreshTable(it.lookup.tab)
+			}
 			it.lookup = nil
 			continue
 		}
@@ -230,6 +236,17 @@ func (it *lookupIterator) Next() bool {
 		}
 	}
 	return true
+}
+
+// refreshTable refreshes the table and waits until that is done or the iterator is closed.
+func (it *lookupIterator) refreshTable(tab *Table) {
+	if it.ctx.Err() != nil {
+		return
+	}
+	select {
+	case <-tab.refresh():
+	case <-it.ctx.Done():
+	}
 }
 
 // Close ends the iterator.

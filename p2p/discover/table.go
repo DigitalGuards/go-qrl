@@ -229,6 +229,17 @@ func (tab *Table) isInitDone() bool {
 	}
 }
 
+// refresh requests a run of doRefresh. The returned channel is closed when it is done.
+func (tab *Table) refresh() <-chan struct{} {
+	done := make(chan struct{})
+	select {
+	case tab.refreshReq <- done:
+	case <-tab.closeReq:
+		close(done)
+	}
+	return done
+}
+
 // loop schedules runs of doRefresh, doRevalidate and copyLiveNodes.
 func (tab *Table) loop() {
 	var (
